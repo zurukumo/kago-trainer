@@ -1,5 +1,6 @@
 import datetime
 import os
+from typing import Generator
 
 import torch
 import torch.nn as nn
@@ -8,6 +9,22 @@ from torch.utils.data import DataLoader, TensorDataset, random_split
 
 from kago_trainer.mode import Mode
 from kago_trainer.models import MyModel
+
+
+class MultiFileDataset:
+    def __init__(self, mode: Mode):
+        self.mode = mode
+
+    def __iter__(self) -> Generator[TensorDataset, None, None]:
+        # ../datasets/{mode}-{dd}.ptを読みこむ
+        while True:
+            for dirpath, _, filenames in os.walk(os.path.join(os.path.dirname(__file__), "../datasets")):
+                for filename in filenames:
+                    if filename.startswith(f"{self.mode.value}-") and filename.endswith(".pt"):
+                        dataset_path = os.path.join(dirpath, filename)
+                        dataset_dict = torch.load(dataset_path, weights_only=True)
+                        print(f"Loading dataset from {dataset_path}")
+                        yield TensorDataset(dataset_dict["x"], dataset_dict["t"])
 
 
 class HaihuTrainer:
@@ -19,10 +36,10 @@ class HaihuTrainer:
         self.logs = []
 
         # データローダーの準備
-        self.prepare_data_loader()
+        self.dataset = MultiFileDataset(self.mode)
 
         # モデルや最適化手法などの準備
-        self.model = MyModel(self.n_channel, self.n_output)
+        self.model = MyModel(in_channel=self.n_channel)
         self.optimizer = Adam(self.model.parameters(), lr=0.001)
         self.criterion = nn.CrossEntropyLoss()
 
@@ -39,7 +56,11 @@ class HaihuTrainer:
                 self.print_log(log)
             print("=============================")
 
+        it = iter(self.dataset)
         for epoch in range(self.initial_epoch, self.initial_epoch + n_epoch):
+            train_data, test_data = random_split(next(it), [0.8, 0.2])
+            self.train_loader = DataLoader(train_data, batch_size=self.batch_size, shuffle=True)
+            self.test_loader = DataLoader(test_data, batch_size=self.batch_size, shuffle=False)
             train_loss = self.train_model()
             accuracy, test_loss = self.evaluate_model()
 
@@ -66,20 +87,6 @@ class HaihuTrainer:
             model_path,
         )
         print(f"Model saved: {model_path}")
-
-    def prepare_data_loader(self):
-        # シード値を固定する
-        torch.manual_seed(0)
-
-        # ファイル読み込み
-        dataset_path = os.path.join(os.path.dirname(__file__), f"../datasets/{self.mode.value}.pt")
-        dataset_dict = torch.load(dataset_path, weights_only=True)
-
-        # データセットの準備
-        dataset = TensorDataset(dataset_dict["x"], dataset_dict["t"])
-        train_dataset, test_dataset = random_split(dataset, [0.8, 0.2])
-        self.train_loader = DataLoader(train_dataset, batch_size=self.batch_size, shuffle=True)
-        self.test_loader = DataLoader(test_dataset, batch_size=self.batch_size, shuffle=False)
 
     # 学習用関数
     def train_model(self):
@@ -117,7 +124,7 @@ class HaihuTrainer:
 
     @property
     def n_channel(self):
-        return self.train_loader.dataset[0][0].shape[0]
+        return 316
 
     @property
     def n_output(self):

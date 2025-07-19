@@ -17,9 +17,9 @@ class ResidualBlock(nn.Module):
 
 
 class MyModel(nn.Module):
-    def __init__(self, n_channel: int, n_output: int):
+    def __init__(self, in_channel: int) -> None:
         super(MyModel, self).__init__()
-        self.initial_conv = nn.Conv1d(n_channel, 256, kernel_size=3, padding="same")
+        self.initial_conv = nn.Conv1d(in_channel, 256, kernel_size=3, padding="same")
         self.blocks = nn.ModuleList([ResidualBlock(256) for _ in range(10)])
         self.final_conv = nn.Conv1d(256, 1, kernel_size=3, padding="same")
 

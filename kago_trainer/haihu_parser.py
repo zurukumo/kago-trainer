@@ -18,9 +18,10 @@ from kago_trainer.yama_generator import YamaGenerator
 class HaihuParser:
     game: Game
 
-    count: int
     mode: Mode
-    max_count: int
+    data_count: int
+    file_count: int
+    max_data_count: int
     progress_bar: tqdm
     debug: bool
 
@@ -34,9 +35,11 @@ class HaihuParser:
 
     __slots__ = (
         "game",
-        "count",
         "mode",
-        "max_count",
+        "max_data_count",
+        "max_file_count",
+        "data_count",
+        "file_count",
         "progress_bar",
         "debug",
         "x",
@@ -47,23 +50,20 @@ class HaihuParser:
         "tag_i",
     )
 
-    def __init__(self, mode: Mode, max_count: int, debug: bool = False) -> None:
+    def __init__(self, mode: Mode, max_data_count: int, max_file_count: int, debug: bool = False) -> None:
         self.mode = mode
-        self.max_count = max_count
+        self.max_data_count = max_data_count
+        self.max_file_count = max_file_count
         self.debug = debug
-        self.count = 0
-        self.progress_bar = tqdm(total=self.max_count)
+        self.data_count = 0
+        self.file_count = 0
+        self.progress_bar = tqdm(total=self.max_data_count * self.max_file_count)
         self.x = None
         self.t = None
 
     def run(self) -> None:
         for haihu in HaihuLoader(root_dir="haihus"):
             self.parse_file(haihu)
-            if self.count >= self.max_count:
-                break
-
-        dataset = {"x": self.x, "t": self.t}
-        torch.save(dataset, f"./datasets/{self.output_haihu_id}.pt")
 
     def parse_file(self, haihu: HaihuItem) -> None:
         self.haihu_id = haihu.id
@@ -118,7 +118,7 @@ class HaihuParser:
             elif elem == "RYUUKYOKU":
                 self.parse_ryuukyoku_tag(attr)
 
-            if self.count >= self.max_count:
+            if self.data_count >= self.max_data_count:
                 return
 
     def parse_mjloggm(self) -> None:
@@ -395,10 +395,6 @@ class HaihuParser:
         self.game.step()
 
     def output(self, who: int, t: int) -> None:
-        # 既に十分な数のデータが集まっている場合は何もしない
-        if self.count >= self.max_count:
-            return
-
         self.debug_print(self.url)
         self.debug_print(f"t: {t}")
 
@@ -411,14 +407,26 @@ class HaihuParser:
 
         # xとtの形式は初回のplanesが返ってきて初めて判明する
         if self.x is None or self.t is None:
-            self.x = torch.empty((self.max_count, *planes.shape), dtype=torch.float32)
-            self.t = torch.empty((self.max_count,), dtype=torch.long)
+            self.x = torch.empty((self.max_data_count, *planes.shape), dtype=torch.float32)
+            self.t = torch.empty((self.max_data_count,), dtype=torch.long)
 
-        self.x[self.count] = planes
-        self.t[self.count] = t
+        self.x[self.data_count] = planes
+        self.t[self.data_count] = t
 
-        self.count += 1
+        self.data_count += 1
         self.progress_bar.update(1)
+
+        if self.data_count == self.max_data_count:
+            dataset = {"x": self.x, "t": self.t}
+            torch.save(dataset, f"./datasets/{self.output_haihu_id}-{self.file_count}.pt")
+            self.data_count = 0
+            self.file_count += 1
+
+        if self.file_count == self.max_file_count:
+            self.progress_bar.close()
+            print("Completed parsing.")
+            print(f"n_channel: {self.x.shape[1]}")
+            exit()
 
     @property
     def url(self) -> str:
