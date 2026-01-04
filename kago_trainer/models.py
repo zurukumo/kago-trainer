@@ -19,13 +19,19 @@ class ResidualBlock(nn.Module):
 class MyModel(nn.Module):
     def __init__(self, n_channel: int, n_output: int):
         super(MyModel, self).__init__()
-        self.initial_conv = nn.Conv1d(n_channel, 256, kernel_size=3, padding="same")
-        self.blocks = nn.ModuleList([ResidualBlock(256) for _ in range(10)])
-        self.final_conv = nn.Conv1d(256, 1, kernel_size=3, padding="same")
+        self.conv1 = nn.Conv1d(n_channel, 128, kernel_size=3, padding="same")
+        self.conv2 = nn.Conv1d(128, 256, kernel_size=3, padding="same")
+        self.conv3 = nn.Conv1d(256, 512, kernel_size=3, padding="same")
+        self.conv4 = nn.Conv1d(512, 1024, kernel_size=3, padding="same")
+        self.fc1 = nn.Linear(1024 * 34, 512)
+        self.fc2 = nn.Linear(512, n_output)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        out = F.relu(self.initial_conv(x))
-        for block in self.blocks:
-            out = block(out)
-        out = torch.squeeze(self.final_conv(out))
+        out = F.relu(self.conv1(x))
+        out = F.relu(self.conv2(out))
+        out = F.relu(self.conv3(out))
+        out = F.relu(self.conv4(out))
+        out = out.view(out.size(0), -1)
+        out = self.fc1(out)
+        out = self.fc2(out)
         return out
